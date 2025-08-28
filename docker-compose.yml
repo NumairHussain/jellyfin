@@ -1,0 +1,189 @@
+  services:
+    jellyfin:
+      image: jellyfin/jellyfin
+      container_name: jellyfin
+      devices:
+        - /dev/dri:/dev/dri
+      volumes:
+        - /home/root/jellyfin/config:/config
+        - /home/root/jellyfin/media:/media
+        - /home/root/jellyfin/cache:/cache
+        - tool_vol:/jellyfin/jellyfin-web
+      ports:
+        - "8096:8096"
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    jellyseerr:
+      image: fallenbagel/jellyseerr:latest
+      container_name: jellyseerr
+      environment:
+        - LOG_LEVEL=info
+        - TZ=America/New_York
+      volumes:
+        - /home/root/jellyfin/jellyseerr/config:/app/config
+      ports:
+        - "5055:5055"
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    duckdns-updater:
+      image: linuxserver/duckdns
+      container_name: duckdns-updater
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+        - SUBDOMAINS=nhjellyfin
+        - TOKEN=${DUCK_DNS_TOKEN}
+      restart: unless-stopped
+
+    nginx:
+      image: nginx:latest
+      container_name: nginx
+      volumes:
+        - ./nginx/conf.d:/etc/nginx/conf.d
+        - /etc/letsencrypt:/etc/letsencrypt:ro
+      networks:
+        - media-net
+      ports:
+        - "80:80"
+        - "443:443"
+      restart: unless-stopped
+
+    pia-vpn:
+      image: haugene/transmission-openvpn:latest
+      container_name: pia-vpn
+      cap_add:
+        - NET_ADMIN
+      environment:
+        - OPENVPN_PROVIDER=PIA
+        - OPENVPN_USERNAME=${OPENVPN_USERNAME}
+        - OPENVPN_PASSWORD=${OPENVPN_PASSWORD}
+        - OPENVPN_OPTS=--inactive 3600 --ping 10 --ping-exit 60
+        - TZ=America/New_York
+        - PUID=0
+        - PGID=0
+      # ports:
+      #   - "8080:8080" # qbittorren
+      #   - "8989:8989" # sonarr
+      #   - "7878:7878" # radarr
+      #   - "8686:8686" # lidarr
+      #   - "9696:9696" # prowlarr
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    sonarr:
+      image: linuxserver/sonarr
+      container_name: sonarr
+      # network_mode: service:pia-vpn
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+      volumes:
+        - /home/root/jellyfin/sonarr/config:/config
+        - /home/root/jellyfin/media:/media
+        - /home/root/jellyfin/downloads:/downloads
+      ports:
+        - "8989:8989"
+      depends_on:
+        - pia-vpn
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    radarr:
+      image: linuxserver/radarr
+      container_name: radarr
+      # network_mode: service:pia-vpn
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+      volumes:
+        - /home/root/jellyfin/radarr/config:/config
+        - /home/root/jellyfin/media:/media
+        - /home/root/jellyfin/downloads:/downloads
+      ports:
+        - "7878:7878"
+      depends_on:
+        - pia-vpn
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    lidarr:
+      image: linuxserver/lidarr
+      container_name: lidarr
+      # network_mode: service:pia-vpn
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+      volumes:
+        - /home/root/jellyfin/lidarr/config:/config
+        - /home/root/jellyfin/media:/media
+        - /home/root/jellyfin/downloads:/downloads
+      ports:
+        - "8686:8686"
+      depends_on:
+        - pia-vpn
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    prowlarr:
+      image: lscr.io/linuxserver/prowlarr:latest
+      container_name: prowlarr
+      # network_mode: service:pia-vpn
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+      volumes:
+        - /home/root/jellyfin/prowlarr/config:/config
+      ports:
+        - "9696:9696"
+      depends_on:
+        - pia-vpn
+      networks:
+        - media-net
+      restart: unless-stopped
+
+    qbittorrent:
+      image: linuxserver/qbittorrent
+      container_name: qbittorrent
+      # network_mode: service:pia-vpn
+      environment:
+        - PUID=0
+        - PGID=0
+        - TZ=America/New_York
+        - WEBUI_PORT=8080
+      volumes:
+        - /home/root/jellyfin/qbittorrent/config:/config
+        - /home/root/jellyfin/downloads:/downloads
+      ports:
+        - "8080:8080"
+      #   - "6881:6881"
+      #   - "6881:6881/udp"
+      depends_on:
+        - pia-vpn
+      networks:
+        - media-net
+      restart: unless-stopped
+
+  volumes:
+    tool_vol:
+      driver: local
+      driver_opts:
+        type: none
+        device: /root/Docker/jellyfin/jellyfin-web
+        o: bind
+
+  networks:
+    media-net:
+      driver: bridge
